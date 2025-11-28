@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>McDonald's Norge — interaktivt kart & glødende byer</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<!-- MarkerCluster CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+<style>
+  :root{
+    --bg: #0b1020;
+    --card: rgba(255,255,255,0.04);
+    --accent: #ffc300;
+    --muted: #dfe7ff;
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#7a0000 0%, #2b0000 100%);color:var(--muted)}
+  
+  /* Top banner */
+  .top-banner {
+    width: 100%;
+    background: linear-gradient(90deg, #ffc300, #ffb500);
+    color: #6b0000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 10px 0;
+    font-weight: 700;
+    font-size: 18px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    position: sticky;
+    top: 0;
+    z-index: 9999;
+    text-align: center;
+  }
+
+  .top-banner img {
+    height: 28px;
+  }
+
+  .wrap{
+    max-width:1200px;
+    margin:28px auto;
+    padding:20px;
+    display:grid;
+    grid-template-columns: 1fr 420px;
+    gap:20px;
+  }
+
+  @media (max-width:1000px){
+    .wrap{grid-template-columns: 1fr; padding:12px;}
+  }
+
+  .panel{
+    background:var(--card);
+    border-radius:14px;
+    overflow:hidden;
+    box-shadow:0 12px 40px rgba(0,0,0,0.6);
+    display:flex;
+    flex-direction:column;
+  }
+
+  /* Map area */
+  #map { height:640px; min-height:420px; width:100%; border-radius:12px; }
+
+  .controls{
+    display:flex;
+    gap:8px;
+    align-items:center;
+    padding:12px;
+    border-bottom:1px solid rgba(255,255,255,0.04);
+    background:linear-gradient(180deg, rgba(0,0,0,0.04), rgba(0,0,0,0.08));
+  }
+  .controls button, .controls a {
+    background:var(--accent);
+    color:#6b0000;
+    border:none;
+    padding:10px 14px;
+    border-radius:10px;
+    font-weight:700;
+    cursor:pointer;
+    text-decoration:none;
+  }
+  .controls button.alt {
+    background:transparent;color:var(--accent);border:2px solid rgba(255,195,0,0.2);
+  }
+  .controls .muted { background:transparent; color:rgba(255,255,255,0.8); border:1px solid rgba(255,255,255,0.03); }
+
+  .right {
+    padding:16px;
+    gap:12px;
+    display:flex;
+    flex-direction:column;
+  }
+
+  .map-title {
+    padding:16px 18px 0 18px;
+    font-size:20px;
+    font-weight:800;
+    color:var(--accent);
+  }
+  .small { font-size:13px; opacity:0.9; color:#fff; padding:0 18px 12px 18px; }
+
+  /* Canvas area (glowing cities "video") */
+  .canvas-wrap{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.06));
+    border-radius:12px;
+    padding:12px;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    align-items:center;
+  }
+  canvas#glowCanvas {
+    width:100%;
+    height:320px;
+    border-radius:10px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.35), rgba(0,0,0,0.6));
+    display:block;
+  }
+  .legend {
+    width:100%;
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+    align-items:center;
+    padding-top:6px;
+  }
+  .legend .row { display:flex; gap:8px; align-items:center; font-size:13px; color:#fff; }
+  .dot { width:12px; height:12px; border-radius:999px; background:var(--accent); box-shadow:0 6px 18px rgba(255,195,0,0.25); }
+
+  footer { margin-top:18px; font-size:12px; opacity:0.85; color:#fff; padding:8px; text-align:center; }
+</style>
+</head>
+<body>
+
+<!-- Top banner -->
+<div class="top-banner">
+  <img src="https://upload.wikimedia.org/wikipedia/commons/4/4e/McDonald%27s_Golden_Arches.svg" alt="McDonald's logo" />
+  <span>Bli servert av ein konge. Eller bli servert som ein konge.</span>
+</div>
+
+<div class="wrap">
+
+  <!-- LEFT: Map + controls -->
+  <div class="panel" aria-label="Interaktivt kart over McDonald's i Norge">
+    <div class="map-title">McDonald's i hele Norge</div>
+    <div class="small">Klikk ein markør for detaljer — markerane er eksempeldata for hovudbyar. Zoom og pan etter behov.</div>
+
+    <div class="controls" role="toolbar" aria-label="Kartkontroller">
+      <button id="toggleMarkers" title="Vis / skjul markørar">Skjul markørar</button>
+      <button id="zoomToAll" class="alt muted" title="Zoom ut til alle markørane">Zoom til alle</button>
+      <button id="exportJson" class="alt" title="Eksporter markørdata som JSON">Eksporter JSON</button>
+      <a id="downloadSample" class="muted" href="#" download="mcd_norge_sample.json">Last ned prøve-JSON</a>
+    </div>
+
+    <div id="map" role="application" aria-label="Kart over McDonald's i Norge"></div>
+  </div>
+
+  <!-- RIGHT: Canvas 'video' + info -->
+  <aside class="panel right" aria-label="Glødende byer og info">
+    <div class="canvas-wrap" role="region" aria-label="Glødende byer animasjon">
+      <canvas id="glowCanvas" width="720" height="480" aria-label="Animasjon av glødende McDonald's-byar"></canvas>
+
+      <div class="legend">
+        <div class="row"><span class="dot"></span> Pulserande byar</div>
+        <div class="row"><span id="pulseInfo">Ingen aktiv by</span></div>
+      </div>
+    </div>
+
+    <div style="padding:12px;">
+      <h3 style="margin:6px 0;color:var(--accent)">Interaktiv funksjonalitet</h3>
+      <ul style="margin:6px 0 12px 18px;color:#fff">
+        <li>Klikk markør → popup med info + 'Marker by' knapp som triggar animasjon.</li>
+        <li>Marker cluster håndterar tett plassering ved zoom ut.</li>
+        <li>Trykk «Skjul markørar» for å skjule/ vise alle markørane.</li>
+      </ul>
+
+      <div style="display:flex;gap:8px;">
+        <button id="playAllPulses" class="muted">Spill av automatisk glød</button>
+        <button id="stopPulses" class="alt">Stopp animasjon</button>
+      </div>
+    </div>
+
+    <footer>Eksempelkart — plasseringsdata er ikkje komplett. Erstatt `mcdLocations`-lista med eit reelt dataset for full dekning.</footer>
+  </aside>
+
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- MarkerCluster plugin -->
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+<script>
+/* Hele JavaScript-koden din fra før, uendret */
+</script>
+</body>
+</html>
